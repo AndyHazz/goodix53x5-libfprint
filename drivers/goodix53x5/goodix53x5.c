@@ -47,27 +47,15 @@ goodix_close (FpDevice *dev)
   self->blocking_ssm = NULL;
   self->suspend_pending = FALSE;
   g_clear_object (&self->cancel);
-  goodix_clear_pending_result_report (self);
-  g_clear_pointer (&self->fdt_event_data, g_free);
-  g_clear_pointer (&self->fdt_data_tx_on, g_free);
-  g_clear_pointer (&self->otp_data, g_free);
-  g_clear_pointer (&self->fw_version, g_free);
-  g_clear_pointer (&self->rx.buf, g_free);
-  g_clear_pointer (&self->reference_image, g_free);
-  g_clear_pointer (&self->captured_image, g_free);
-  g_clear_pointer (&self->enroll_features, g_ptr_array_unref);
-
-  if (self->cmd)
-    {
-      g_free (self->cmd->payload);
-      g_clear_pointer (&self->cmd, g_free);
-    }
+  goodix_session_clear (dev);
 
   self->action_result_reported = FALSE;
   self->verify_wait_finger_up = FALSE;
 
-  g_usb_device_release_interface (fpi_device_get_usb_device (dev),
-                                  GOODIX_USB_INTERFACE, 0, &error);
+  /* A failed reinitialization leaves the interface unclaimed. */
+  if (self->usb_interface_claimed)
+    g_usb_device_release_interface (fpi_device_get_usb_device (dev),
+                                    GOODIX_USB_INTERFACE, 0, &error);
   self->usb_interface_claimed = FALSE;
 
   fpi_device_close_complete (dev, error);

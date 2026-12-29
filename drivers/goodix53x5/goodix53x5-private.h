@@ -112,6 +112,7 @@ struct _FpiDeviceGoodix53x5
   GoodixReassembly rx;
   GCancellable    *rx_cancellable; /* Cancellable for current receive */
   guint            rx_timeout;     /* Timeout for current receive continuation */
+  guint            rx_stray_events; /* FDT events dropped during this receive */
 
   /* Temporary data used during SSMs */
   guint8  *fdt_event_data;     /* FDT event data (24 bytes) */
@@ -161,10 +162,10 @@ struct _FpiDeviceGoodix53x5
   GError         *pending_action_error;
 
   /* Suspend/resume state */
-  gboolean suspend_pending;      /* suspend() cancelled the blocking read and
-                                  * the rx callback owes suspend_complete() */
+  gboolean suspend_pending;      /* suspend() cancelled the action; the rx
+                                  * callback or the action's completion owes
+                                  * suspend_complete() */
   FpiSsm  *blocking_ssm;        /* Sub-SSM currently blocked on cancellable read */
-  int      blocking_resume_state; /* SSM state to jump to on resume */
   int      blocking_shutdown_state; /* SSM state the RX callback jumps to when
                                      * libfprint cancels after the action result
                                      * was already reported (sensor shutdown) */

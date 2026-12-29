@@ -35,6 +35,12 @@
 #define GOODIX_PROTO_CATEGORY_ACK     0x0B
 #define GOODIX_PROTO_CMD_ACK          0x00
 #define GOODIX_PROTO_ACK_FLAG_VALID   0x01
+#define GOODIX_PROTO_CATEGORY_FDT     0x03
+#define GOODIX_PROTO_CMD_FDT_DOWN     0x01
+#define GOODIX_PROTO_CMD_FDT_UP       0x02
+
+/* Stray FDT events tolerated ahead of one reply */
+#define GOODIX_MAX_STRAY_EVENTS 4
 #define GOODIX_PROTO_CMD_BYTE(category, command) \
   (((category) << 4) | ((command) << 1))
 
@@ -86,6 +92,23 @@ goodix_validate_ack_for_cmd (FpDevice        *dev,
     }
 
   return TRUE;
+}
+
+/* Finger-down and finger-up events. Replies to a manual FDT read share the
+ * category but have their own command. */
+static gboolean
+goodix_rx_is_fdt_event (FpDevice *dev)
+{
+  FpiDeviceGoodix53x5 *self = FPI_DEVICE_GOODIX53X5 (dev);
+  guint8 category, command;
+  const guint8 *payload;
+  gsize payload_len;
+
+  return goodix_proto_rx_parse (&self->rx, &category, &command,
+                                &payload, &payload_len) &&
+         category == GOODIX_PROTO_CATEGORY_FDT &&
+         (command == GOODIX_PROTO_CMD_FDT_DOWN ||
+          command == GOODIX_PROTO_CMD_FDT_UP);
 }
 
 /* ========================================================================
@@ -204,6 +227,7 @@ goodix_recv_start (FpiSsm       *ssm,
   goodix_proto_rx_reset (&self->rx);
   self->rx_timeout = timeout_ms;
   self->rx_cancellable = cancellable;
+  self->rx_stray_events = 0;
 
   transfer = fpi_usb_transfer_new (dev);
   transfer->ssm = ssm;
@@ -308,7 +332,24 @@ goodix_rx_cb (FpiUsbTransfer *transfer,
       return;
     }
 
-  if (goodix_proto_rx_complete (&self->rx))
+  if (goodix_proto_rx_complete (&self->rx) &&
+      transfer->ssm != self->blocking_ssm &&
+      goodix_rx_is_fdt_event (dev) &&
+      self->rx_stray_events < GOODIX_MAX_STRAY_EVENTS)
+    {
+      /* Cancelling a finger wait leaves the sensor armed, so a touch or lift
+       * after that queues an event among the replies to later commands. */
+      fp_dbg ("Dropping stray FDT event");
+      self->rx_stray_events++;
+      goodix_proto_rx_reset (&self->rx);
+
+      next = fpi_usb_transfer_new (dev);
+      next->ssm = transfer->ssm;
+      fpi_usb_transfer_fill_bulk (next, GOODIX_EP_IN, GOODIX_USB_CHUNK_SIZE);
+      fpi_usb_transfer_submit (next, self->rx_timeout, self->rx_cancellable,
+                               goodix_rx_cb, NULL);
+    }
+  else if (goodix_proto_rx_complete (&self->rx))
     {
       /* Message complete — advance SSM */
       fpi_ssm_next_state (transfer->ssm);

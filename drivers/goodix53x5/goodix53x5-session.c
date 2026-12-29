@@ -24,6 +24,7 @@
 #include "goodix53x5-transport.h"
 #include "goodix53x5-commands.h"
 #include "goodix53x5-calibration.h"
+#include "goodix53x5-auth.h"
 #include "goodix53x5-session.h"
 
 #include <string.h>
@@ -148,6 +149,8 @@ goodix_open_ssm_handler (FpiSsm   *ssm,
         g_clear_pointer (&self->fw_version, g_free);
         self->fw_version = g_strndup ((const gchar *) pl,
                                       strnlen ((const gchar *) pl, pl_len));
+        g_autofree gchar *printable = g_strescape (self->fw_version, NULL);
+        fp_dbg ("Firmware version: %s", printable);
 
         goodix_cmd_reset_sensor (ssm, dev);
       }
@@ -525,7 +528,8 @@ goodix_open_ssm_handler (FpiSsm   *ssm,
 
             fpi_ssm_mark_failed (ssm,
                                  fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
-                                                           "Open FDT baseline did not stabilize"));
+                                                           "Open FDT baseline did not stabilize (tolerance %u)",
+                                                           self->calib.delta_fdt));
             return;
           }
 
@@ -558,6 +562,31 @@ goodix_open_ssm_handler (FpiSsm   *ssm,
     case GOODIX_OPEN_NUM_STATES:
       g_assert_not_reached ();
       break;
+    }
+}
+
+/**
+ * Free everything a session accumulates. Safe to call repeatedly.
+ */
+void
+goodix_session_clear (FpDevice *dev)
+{
+  FpiDeviceGoodix53x5 *self = FPI_DEVICE_GOODIX53X5 (dev);
+
+  goodix_clear_pending_result_report (self);
+  g_clear_pointer (&self->fdt_event_data, g_free);
+  g_clear_pointer (&self->fdt_data_tx_on, g_free);
+  g_clear_pointer (&self->otp_data, g_free);
+  g_clear_pointer (&self->fw_version, g_free);
+  g_clear_pointer (&self->rx.buf, g_free);
+  g_clear_pointer (&self->reference_image, g_free);
+  g_clear_pointer (&self->captured_image, g_free);
+  g_clear_pointer (&self->enroll_features, g_ptr_array_unref);
+
+  if (self->cmd)
+    {
+      g_free (self->cmd->payload);
+      g_clear_pointer (&self->cmd, g_free);
     }
 }
 
@@ -599,6 +628,7 @@ goodix_open_ssm_done (FpiSsm *ssm, FpDevice *dev, GError *error)
       fp_warn ("Device open failed: %s", error->message);
 
       goodix_cleanup_failed_open (dev);
+      goodix_session_clear (dev);
       fpi_device_open_complete (dev, error);
       return;
     }
@@ -671,8 +701,9 @@ goodix_maybe_start_reinit_subsm (FpiSsm   *ssm,
 /**
  * TRUE for errors that indicate the USB device/claim is likely stale or
  * gone (e.g. system slept while the device was claimed but idle, so the
- * driver suspend hook never ran). Setting needs_reinit on these makes the
- * next action attempt self-heal with a full reinitialization.
+ * driver suspend hook never ran), or that host and sensor disagree about which
+ * reply comes next, which no later command can repair. Setting needs_reinit on
+ * these makes the next action attempt self-heal with a full reinitialization.
  */
 gboolean
 goodix_error_indicates_stale_device (const GError *error)
@@ -686,7 +717,8 @@ goodix_error_indicates_stale_device (const GError *error)
          g_error_matches (error, G_USB_DEVICE_ERROR,
                           G_USB_DEVICE_ERROR_IO) ||
          g_error_matches (error, G_USB_DEVICE_ERROR,
-                          G_USB_DEVICE_ERROR_FAILED);
+                          G_USB_DEVICE_ERROR_FAILED) ||
+         g_error_matches (error, FP_DEVICE_ERROR, FP_DEVICE_ERROR_PROTO);
 }
 
 /* ========================================================================
@@ -714,44 +746,37 @@ goodix_session_suspend (FpDevice *dev)
       return;
     }
 
-  if (self->blocking_ssm)
-    {
-      /* Cancel the pending read; suspend_complete called from rx callback */
-      self->suspend_pending = TRUE;
-      g_cancellable_cancel (self->cancel);
-    }
-  else
-    {
-      /* Not in a blocking read (e.g. mid-capture), complete immediately */
-      fpi_device_suspend_complete (dev, NULL);
-    }
+  /* Abort the action rather than carrying it across sleep. A blocking finger
+   * wait completes the suspend from the rx callback. Otherwise a short command
+   * is in flight: the SSM either reaches a blocking wait, which then cancels
+   * immediately, or finishes, and goodix_session_finish_suspend() completes the
+   * suspend. */
+  self->suspend_pending = TRUE;
+  g_cancellable_cancel (self->cancel);
+}
+
+/**
+ * Complete a suspend request that is still outstanding when verify/identify
+ * finishes. Call before reporting the action's completion.
+ */
+void
+goodix_session_finish_suspend (FpDevice *dev)
+{
+  FpiDeviceGoodix53x5 *self = FPI_DEVICE_GOODIX53X5 (dev);
+
+  if (!self->suspend_pending)
+    return;
+
+  self->suspend_pending = FALSE;
+  self->needs_reinit = TRUE;
+  fpi_device_suspend_complete (dev,
+      fpi_device_error_new (FP_DEVICE_ERROR_NOT_SUPPORTED));
 }
 
 void
 goodix_session_resume (FpDevice *dev)
 {
-  FpiDeviceGoodix53x5 *self = FPI_DEVICE_GOODIX53X5 (dev);
-  FpiDeviceAction action = fpi_device_get_current_action (dev);
-
-  if (action != FPI_DEVICE_ACTION_VERIFY &&
-      action != FPI_DEVICE_ACTION_IDENTIFY)
-    {
-      fpi_device_resume_complete (dev,
-          fpi_device_error_new (FP_DEVICE_ERROR_NOT_SUPPORTED));
-      return;
-    }
-
-  g_clear_object (&self->cancel);
-  self->cancel = g_cancellable_new ();
-
-  /* Restart the SSM from the re-arm state (resubmits USB reads). Only
-   * reachable if suspend completed successfully mid-capture and the SSM
-   * armed a blocking wait before the system actually slept. */
-  if (self->blocking_ssm)
-    {
-      fpi_ssm_jump_to_state (self->blocking_ssm, self->blocking_resume_state);
-      self->blocking_ssm = NULL;
-    }
-
-  fpi_device_resume_complete (dev, NULL);
+  /* Suspend always ends the running action, so there is nothing to restart. */
+  fpi_device_resume_complete (dev,
+      fpi_device_error_new (FP_DEVICE_ERROR_NOT_SUPPORTED));
 }
