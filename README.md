@@ -34,7 +34,7 @@ The current preprocessing pipeline is shown below:
 
 ## Dependencies
 
-- **libfprint** source tree (builds with v1.94.10 and v1.94.100)
+- **libfprint** source tree (v1.94.100, or v1.94.10 if your distro has Meson older than 0.62)
 - **OpenCV 4 or 5** (`opencv_core`, `opencv_features2d`/`opencv_features`, `opencv_flann`, `opencv_imgproc`)
 - **OpenSSL 3.0+**
 - Standard libfprint build dependencies: Meson, Ninja, pkg-config, GLib, and libgusb
@@ -74,7 +74,7 @@ This builds a patched libfprint with the driver included. No manual steps needed
 
 ```bash
 # Clone a libfprint release this driver has been tested with
-git clone --branch v1.94.10 https://gitlab.freedesktop.org/libfprint/libfprint.git
+git clone --branch v1.94.100 https://gitlab.freedesktop.org/libfprint/libfprint.git
 cd libfprint
 
 # Apply this driver
@@ -194,7 +194,7 @@ For development, build libfprint with this driver inside this repository:
 This clones/prepares libfprint under `.build/libfprint`, runs `install.sh` on it, and runs `ninja`. Override the libfprint ref with `GOODIX_LIBFPRINT_REF`, for example:
 
 ```bash
-GOODIX_LIBFPRINT_REF=v1.94.100 ./scripts/build-local.sh
+GOODIX_LIBFPRINT_REF=v1.94.10 ./scripts/build-local.sh
 ```
 
 ### Tests
