@@ -46,10 +46,16 @@ gboolean goodix_maybe_start_reinit_subsm (FpiSsm   *ssm,
 gboolean goodix_error_indicates_stale_device (const GError *error);
 
 /**
- * Handle system sleep/wake while the device is open. Mark the device for
- * reinitialization, and for verify/identify either cancel a pending blocking
- * read (suspend) or restart the suspended SSM from its re-arm state (resume).
- * Implement FpDeviceClass::suspend and ::resume.
+ * Free everything a session accumulates: after a failed open, and on close.
+ */
+void goodix_session_clear (FpDevice *dev);
+
+/**
+ * Handle system sleep/wake while the device is open. Suspend marks the device
+ * for reinitialization and aborts a running verify/identify; the action's
+ * completion calls goodix_session_finish_suspend() in case the abort did not
+ * go through a blocking read. Implement FpDeviceClass::suspend and ::resume.
  */
 void goodix_session_suspend (FpDevice *dev);
+void goodix_session_finish_suspend (FpDevice *dev);
 void goodix_session_resume (FpDevice *dev);

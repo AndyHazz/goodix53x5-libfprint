@@ -2,8 +2,12 @@
 #pragma once
 
 #include "opencv2/core/mat.hpp"
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
+#include <new>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -132,6 +136,9 @@ public:
     {
         const auto remaining = size();
         byte* raw = static_cast<byte*>(malloc(remaining));
+        if (raw == nullptr) {
+            throw std::bad_alloc{};
+        }
         if (view_ != nullptr) {
             std::copy(view_ + pos_, view_ + view_size_, raw);
         } else {
@@ -175,19 +182,6 @@ struct serializer<cv::Mat> : public std::true_type {
     {
         out << m.type() << m.rows << m.cols;
         out.write(m.datastart, m.dataend);
-    }
-};
-
-template<>
-struct deserializer<cv::Mat> : public std::true_type {
-    static cv::Mat deserialize(stream& in)
-    {
-        int rows, cols, type;
-        in >> type >> rows >> cols;
-        cv::Mat m;
-        m.create(rows, cols, type);
-        in.read(m.data, std::distance(m.datastart, m.dataend));
-        return m;
     }
 };
 
@@ -235,23 +229,6 @@ struct serializer<std::vector<T>> : public std::true_type {
         out << static_cast<std::size_t>(vs.size());
         std::for_each(vs.begin(), vs.end(),
                       [&out](const auto& el) { out << el; });
-    }
-};
-
-template<typename T>
-struct deserializer<std::vector<T>> : public std::true_type {
-    static std::vector<T> deserialize(stream& in)
-    {
-        std::size_t size;
-        in >> size;
-        std::vector<T> vs;
-        vs.reserve(size);
-        for (std::size_t n = 0; n != size; ++n) {
-            T v;
-            in >> v;
-            vs.emplace_back(std::move(v));
-        }
-        return vs;
     }
 };
 } // namespace bin

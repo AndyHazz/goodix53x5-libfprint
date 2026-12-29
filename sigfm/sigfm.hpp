@@ -85,14 +85,6 @@ SigfmImgInfo* sigfm_deserialize_binary(const unsigned char* bytes, int len);
 
 int sigfm_keypoints_count(SigfmImgInfo* info);
 
-/**
- * @brief Copy an SigfmImgInfo
- *
- * @param info Source of copy
- * @return SigfmImgInfo* Newly allocated and copied version of info
- */
-SigfmImgInfo* sigfm_copy_info(SigfmImgInfo* info);
-
 #ifdef __cplusplus
 }
 #endif

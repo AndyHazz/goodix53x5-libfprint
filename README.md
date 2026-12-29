@@ -1,13 +1,15 @@
 # Goodix HTK32 (27c6:5335 / 27c6:5385 / 27c6:5395) libfprint Driver
 
-A libfprint driver for the Goodix HTK32 fingerprint sensor found in the **Dell XPS 13 9305**, the **Dell XPS 13 7390**, the **Dell XPS 15 9570**, the **Dell XPS 15 7590**, the **Dell XPS 15 9575** and possibly other laptops using the `27c6:5335`, `27c6:5385` or `27c6:5395` USB device.
+A libfprint driver for the Goodix HTK32 fingerprint sensor found in the **Dell XPS 13 9305**, the **Dell XPS 13 7390** (clamshell and 2-in-1), the **Dell XPS 15 9570**, the **Dell XPS 15 7590**, the **Dell XPS 15 9575** and possibly other laptops using the `27c6:5335`, `27c6:5385` or `27c6:5395` USB device.
+
+> **Alternative:** [seaweeduk/goodix53x5-libfprint](https://github.com/seaweeduk/goodix53x5-libfprint) replaces SIGFM with a port of the Windows driver's native matcher, ships Debian, Ubuntu, Fedora and AUR packages, and can check whether an unlisted Goodix sensor is compatible. It's a separate project with a different architecture, so it's worth trying if this driver doesn't work well for you or your sensor isn't listed here.
 
 ## Hardware
 
 - **Vendor ID:** `0x27c6`
 - **Product IDs:** `0x5335`, `0x5385`, `0x5395`
 - **Sensor:** 108 x 88 pixels, capacitive press-type
-- **Known devices:** Dell XPS 13 9305, Dell XPS 13 7390 2-in-1, Dell XPS 15 9570, Dell XPS 15 7590, Dell XPS 15 9575
+- **Known devices:** Dell XPS 13 9305, Dell XPS 13 7390 (clamshell and 2-in-1), Dell XPS 15 9570, Dell XPS 15 7590, Dell XPS 15 9575
 
 Check if you have this sensor:
 ```
@@ -32,7 +34,7 @@ The current preprocessing pipeline is shown below:
 
 ## Dependencies
 
-- **libfprint** source tree (tested with v1.94.10)
+- **libfprint** source tree (builds with v1.94.10 and v1.94.100)
 - **OpenCV 4 or 5** (`opencv_core`, `opencv_features2d`/`opencv_features`, `opencv_flann`, `opencv_imgproc`)
 - **OpenSSL 3.0+**
 - Standard libfprint build dependencies: Meson, Ninja, pkg-config, GLib, and libgusb
@@ -41,7 +43,7 @@ The current preprocessing pipeline is shown below:
 
 **Arch Linux:**
 ```
-sudo pacman -S --needed git base-devel meson ninja pkgconf glib2 libgusb opencv openssl fprintd
+sudo pacman -S --needed git base-devel meson ninja pkgconf glib2 glib2-devel libgusb opencv openssl fprintd
 ```
 
 **Fedora:**
@@ -71,8 +73,8 @@ This builds a patched libfprint with the driver included. No manual steps needed
 ### Other Distros: Quick Start
 
 ```bash
-# Clone libfprint
-git clone https://gitlab.freedesktop.org/libfprint/libfprint.git
+# Clone a libfprint release this driver has been tested with
+git clone --branch v1.94.10 https://gitlab.freedesktop.org/libfprint/libfprint.git
 cd libfprint
 
 # Apply this driver
@@ -118,9 +120,7 @@ sudo ninja install
 sudo systemctl restart fprintd
 ```
 
-If `install.sh` cannot apply the Meson integration patch automatically, it prints the manual edits needed for that libfprint tree.
-
-## Troubleshooting
+If `install.sh` cannot apply the Meson integration patch automatically, it prints the manual edits needed for that libfprint tree and exits with an error. libfprint will not build until those edits are made.
 
 ### Uninstalling
 
@@ -130,7 +130,7 @@ To remove the copied driver files from a libfprint source tree:
 /path/to/goodix53x5-libfprint/uninstall.sh /path/to/libfprint
 ```
 
-The uninstall script removes `libfprint/drivers/goodix53x5/` and `libfprint/sigfm/`. It will print the manual Meson cleanup steps needed to remove the driver registration, SIGFM/OpenCV build block, and helper mapping.
+The uninstall script removes `libfprint/drivers/goodix53x5/` and `libfprint/sigfm/` and reverses the Meson patch, or prints the manual steps if it does not reverse cleanly. It does not touch the installed library: reinstall your distribution's libfprint package for that.
 
 Preview the removals without deleting files:
 
@@ -175,8 +175,10 @@ Preview the removals without deleting files:
    - Add `libsigfm` to `link_with` for both `libfprint_drivers` and the main `libfprint` library
    - Add `opencv_dep` to the main library `dependencies`
 4. Edit root `meson.build`:
-   - Add `'goodix53x5'` to the default drivers list
-   - Add `'goodix53x5' : [ 'openssl' ]` to `driver_helpers`
+   - libfprint 1.94.10: add `'goodix53x5'` to the default drivers list, and `'goodix53x5' : [ 'openssl' ],` to `driver_helper_mapping`
+   - libfprint 1.94.100 and later: add `'goodix53x5': { 'helper': ['openssl'] },` to `drivers_info`
+
+   If the build fails with undefined references to `RAND_bytes` or `EVP_*`, the `openssl` helper is missing.
 5. Reconfigure and build
 
 ## Development
@@ -189,11 +191,22 @@ For development, build libfprint with this driver inside this repository:
 ./scripts/build-local.sh
 ```
 
-This clones/prepares libfprint under `.build/libfprint`, copies the current driver and `sigfm` sources into that tree, applies `meson-integration.patch`, and runs `ninja`. Override the libfprint ref with `GOODIX_LIBFPRINT_REF`, for example:
+This clones/prepares libfprint under `.build/libfprint`, runs `install.sh` on it, and runs `ninja`. Override the libfprint ref with `GOODIX_LIBFPRINT_REF`, for example:
 
 ```bash
-GOODIX_LIBFPRINT_REF=v1.94.10 ./scripts/build-local.sh
+GOODIX_LIBFPRINT_REF=v1.94.100 ./scripts/build-local.sh
 ```
+
+### Tests
+
+Neither script needs a sensor:
+
+```bash
+./scripts/run-tests.sh            # crypto and SIGFM unit tests
+./scripts/run-emulated-tests.sh   # the whole driver against a simulated sensor
+```
+
+The simulated sensor covers opening, enrolling, verifying, cancelling, suspend and error recovery. Its images are synthetic, so it says nothing about matching accuracy on real fingers.
 
 ## Enrollment and Verification
 
@@ -219,7 +232,11 @@ sudo systemctl stop fprintd
 sudo G_MESSAGES_DEBUG=all /usr/libexec/fprintd -t
 # in another terminal:
 fprintd-enroll
+fprintd-verify
 ```
+
+For matching problems, the useful lines are `Capture:` (how much detail each
+touch had) and `sigfm_score` (how well it matched each enrolled sample).
 
 (The `fprintd` binary path may be `/usr/lib/fprintd/fprintd` on some distros.)
 
@@ -237,7 +254,7 @@ This is a small (108x88 px) press sensor with SIFT-based matching, so treat it a
 
 An earlier version of this driver could accept non-enrolled fingers ([issue #3](https://github.com/AndyHazz/goodix53x5-libfprint/issues/3)). That was traced to the image preprocessing, not the matcher: the current TX-off reference subtraction and clipped-area whitening produce much cleaner ridge detail, which separates genuine and impostor captures well. In on-device testing after this change, enrolled fingers scored well above the accept gate while non-enrolled fingers scored at or near zero.
 
-The accept gate is `GOODIX_SIGFM_BEST_MIN` in `goodix53x5.h` (default `150`). Raising it makes acceptance stricter - fewer false accepts at the cost of more re-presses of a genuine finger; lowering it does the reverse. The default suits typical day-to-day login on this sensor; tune it to taste.
+The accept gate is `GOODIX_SIGFM_BEST_MIN` in `goodix53x5-private.h` (default `150`). Raising it makes acceptance stricter - fewer false accepts at the cost of more re-presses of a genuine finger; lowering it does the reverse. The default suits typical day-to-day login on this sensor; tune it to taste.
 
 ## File Structure
 

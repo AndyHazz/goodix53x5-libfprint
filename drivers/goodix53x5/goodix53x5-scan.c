@@ -206,7 +206,6 @@ goodix_finger_wait_ssm_handler (FpiSsm   *ssm,
        * matches the historical RX-callback behavior of jumping to the
        * finger-up SLEEP state index on post-result cancellation. */
       self->blocking_ssm = ssm;
-      self->blocking_resume_state = GOODIX_FINGER_WAIT_FDT_DOWN_SETUP;
       self->blocking_shutdown_state = GOODIX_FINGER_UP_SLEEP;
       goodix_recv_start_cancellable (ssm, dev, self->cancel);
       break;
@@ -401,7 +400,6 @@ goodix_finger_up_ssm_handler (FpiSsm   *ssm,
       /* If libfprint cancels after the result was reported, the RX callback
        * jumps straight to the sleep/power-off tail of this SSM. */
       self->blocking_ssm = ssm;
-      self->blocking_resume_state = GOODIX_FINGER_UP_FDT_UP_SETUP;
       self->blocking_shutdown_state = GOODIX_FINGER_UP_SLEEP;
       goodix_recv_start_cancellable (ssm, dev, self->cancel);
       break;

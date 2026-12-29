@@ -34,6 +34,8 @@ cp -v "$SCRIPT_DIR/sigfm/"* "$LIBFPRINT_DIR/libfprint/sigfm/"
 
 MESON="$LIBFPRINT_DIR/libfprint/meson.build"
 ROOT_MESON="$LIBFPRINT_DIR/meson.build"
+TESTS_MESON="$LIBFPRINT_DIR/tests/meson.build"
+NEEDS_MANUAL_STEPS=0
 
 DRIVER_SOURCES="[ 'drivers/goodix53x5/goodix53x5.c', 'drivers/goodix53x5/goodix53x5-proto.c', 'drivers/goodix53x5/goodix53x5-crypto.c', 'drivers/goodix53x5/goodix53x5-transport.c', 'drivers/goodix53x5/goodix53x5-commands.c', 'drivers/goodix53x5/goodix53x5-session.c', 'drivers/goodix53x5/goodix53x5-scan.c', 'drivers/goodix53x5/goodix53x5-enroll.c', 'drivers/goodix53x5/goodix53x5-auth.c', 'drivers/goodix53x5/goodix53x5-match.c', 'drivers/goodix53x5/goodix53x5-calibration.c', 'drivers/goodix53x5/goodix53x5-image.c' ],"
 
@@ -138,10 +140,24 @@ migrate_sigfm_block() {
             echo "Could not update the SIGFM block automatically because the end marker was not found."
             echo "Please use the manual update steps below."
             print_opencv_migration_steps
+            NEEDS_MANUAL_STEPS=1
         fi
     else
         print_opencv_migration_steps
+        NEEDS_MANUAL_STEPS=1
     fi
+}
+
+print_root_steps() {
+    echo "5. In the root meson.build ($ROOT_MESON):"
+    if grep -q "^drivers_info = {" "$ROOT_MESON"; then
+        echo "   add to the drivers_info dict: 'goodix53x5': { 'helper': ['openssl'] },"
+    else
+        echo "   add 'goodix53x5' to the default_drivers list, and add"
+        echo "   'goodix53x5' : [ 'openssl' ], to the driver_helper_mapping dict."
+    fi
+    echo "   Without the openssl helper the build fails at link time with undefined"
+    echo "   references to RAND_bytes and EVP_*."
 }
 
 print_manual_steps() {
@@ -162,8 +178,7 @@ print_manual_steps() {
     echo "3. Add libsigfm to the link_with for libfprint_drivers and libfprint."
     echo "4. Add opencv_dep to the dependencies for libfprint."
     echo ""
-    echo "5. In the root meson.build, add 'goodix53x5' to the default_drivers list"
-    echo "   and add: 'goodix53x5' : [ 'openssl' ] to the driver_helpers dict."
+    print_root_steps
     echo ""
 }
 
@@ -188,16 +203,41 @@ elif grep -q "'goodix53x5'" "$MESON"; then
     echo "   'goodix53x5' :"
     echo "       $DRIVER_SOURCES"
     echo ""
+    NEEDS_MANUAL_STEPS=1
 else
-    echo "Applying Meson integration patch ..."
-    if patch --dry-run -d "$LIBFPRINT_DIR" -p1 < "$SCRIPT_DIR/meson-integration.patch" >/dev/null; then
-        patch -d "$LIBFPRINT_DIR" -p1 < "$SCRIPT_DIR/meson-integration.patch"
+    # libfprint 1.94.100 restructured its driver tables, so it has its own patch.
+    if grep -q "^drivers_info = {" "$ROOT_MESON"; then
+        PATCH_FILE="$SCRIPT_DIR/meson-integration-1.94.100.patch"
+    else
+        PATCH_FILE="$SCRIPT_DIR/meson-integration.patch"
+    fi
+    echo "Applying $(basename "$PATCH_FILE") ..."
+    if patch --dry-run -d "$LIBFPRINT_DIR" -p1 < "$PATCH_FILE" >/dev/null; then
+        patch --no-backup-if-mismatch -d "$LIBFPRINT_DIR" -p1 < "$PATCH_FILE"
         echo "Meson integration patch applied."
     else
-        echo "Could not apply meson-integration.patch automatically."
+        echo "Could not apply $(basename "$PATCH_FILE") automatically."
         print_manual_steps
+        NEEDS_MANUAL_STEPS=1
     fi
 fi
 
+if ! grep -q "'goodix53x5'" "$ROOT_MESON" && [ "$NEEDS_MANUAL_STEPS" -eq 0 ]; then
+    echo ""
+    echo "The driver is registered in $MESON, but not in $ROOT_MESON."
+    print_root_steps
+    NEEDS_MANUAL_STEPS=1
+fi
+
+# libfprint 1.94.100 itself does not configure with -Dintrospection=false: it
+# iterates a dict with one loop variable. Fixed upstream after the release.
+if grep -q "^drivers_tests = {" "$TESTS_MESON" 2>/dev/null; then
+    sed -i 's/^\( *\)foreach driver_test: drivers_tests$/\1foreach driver_test, _: drivers_tests/' "$TESTS_MESON"
+fi
+
 echo ""
+if [ "$NEEDS_MANUAL_STEPS" -eq 1 ]; then
+    echo "Driver files copied, but libfprint will not build until the manual steps above are done." >&2
+    exit 1
+fi
 echo "Done. Now configure and build libfprint. See README.md for distro-specific commands."
