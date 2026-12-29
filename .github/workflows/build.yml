@@ -1,0 +1,32 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: debian:13
+    strategy:
+      fail-fast: false
+      matrix:
+        libfprint: [v1.94.10, v1.94.100]
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git \
+            build-essential meson ninja-build pkg-config libglib2.0-dev \
+            libgusb-dev libopencv-dev libssl-dev
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: ./scripts/run-tests.sh
+      - name: Build libfprint and test the driver against a simulated sensor
+        env:
+          GOODIX_LIBFPRINT_REF: ${{ matrix.libfprint }}
+        run: ./scripts/run-emulated-tests.sh
