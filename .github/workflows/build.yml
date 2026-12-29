@@ -30,3 +30,16 @@ jobs:
         env:
           GOODIX_LIBFPRINT_REF: ${{ matrix.libfprint }}
         run: ./scripts/run-emulated-tests.sh
+
+  fingerprint-tester:
+    runs-on: ubuntu-latest
+    container: debian:13
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git \
+            python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 adwaita-icon-theme \
+            dbus-daemon xvfb xauth procps
+      - uses: actions/checkout@v4
+      - run: ./fingerprint-tester/tests/run.sh
