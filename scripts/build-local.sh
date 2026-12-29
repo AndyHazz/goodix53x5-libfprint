@@ -6,7 +6,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work_dir="${GOODIX_LOCAL_BUILD_DIR:-$repo_dir/.build}"
 libfprint_dir="$work_dir/libfprint"
-libfprint_ref="${GOODIX_LIBFPRINT_REF:-v1.94.10}"
+libfprint_ref="${GOODIX_LIBFPRINT_REF:-v1.94.100}"
 build_dir="${GOODIX_MESON_BUILDDIR:-builddir}"
 meson_options=(
   --prefix=/usr
