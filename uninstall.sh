@@ -3,9 +3,8 @@
 #
 # Usage: ./uninstall.sh [--dry-run] /path/to/libfprint
 #
-# This script removes only the files copied by install.sh. It does not edit
-# Meson files automatically because those edits are currently manual and may
-# differ between libfprint versions or user trees.
+# This removes the files copied by install.sh and reverses its Meson patch. If
+# the patch does not reverse cleanly, it prints the manual steps instead.
 
 set -euo pipefail
 
@@ -89,34 +88,55 @@ echo "Uninstalling Goodix 53x5 driver files from $LIBFPRINT_DIR ..."
 remove_dir "driver sources" "$LIBFPRINT_DIR/libfprint/drivers/goodix53x5"
 remove_dir "SIGFM library" "$LIBFPRINT_DIR/libfprint/sigfm"
 
-cat <<EOF
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if grep -q "^drivers_info = {" "$LIBFPRINT_DIR/meson.build"; then
+    PATCH_FILE="$SCRIPT_DIR/meson-integration-1.94.100.patch"
+else
+    PATCH_FILE="$SCRIPT_DIR/meson-integration.patch"
+fi
 
-Manual Meson cleanup required:
+if ! grep -q "'goodix53x5'" "$LIBFPRINT_DIR/meson.build" "$LIBFPRINT_DIR/libfprint/meson.build"; then
+    echo "The driver is not registered in the Meson files."
+elif patch -R -f --dry-run -d "$LIBFPRINT_DIR" -p1 < "$PATCH_FILE" >/dev/null; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "Would reverse $(basename "$PATCH_FILE")"
+    else
+        patch -R -f -d "$LIBFPRINT_DIR" -p1 < "$PATCH_FILE"
+    fi
+else
+    cat <<EOF
+
+Could not reverse $(basename "$PATCH_FILE"). Manual cleanup required:
 
 1. In $LIBFPRINT_DIR/libfprint/meson.build:
    - Remove the 'goodix53x5' entry from the driver_sources dictionary.
-   - Remove the SIGFM/OpenCV block that defines opencv_pc, opencv_includes,
-     opencv_core, opencv_features2d, opencv_flann, opencv_imgproc, opencv_dep,
-     and libsigfm.
-   - Remove libsigfm from any link_with lists.
-   - Remove opencv_dep from any dependencies lists if it was only added for this driver.
+   - Remove the SIGFM/OpenCV block, from opencv_pc to libsigfm.
+   - Remove libsigfm from the link_with lists and opencv_dep from dependencies.
 
-2. In $LIBFPRINT_DIR/meson.build:
-   - Remove 'goodix53x5' from the default_drivers list.
-   - Remove the 'goodix53x5' : [ 'openssl' ] driver helper mapping.
+2. In $LIBFPRINT_DIR/meson.build, remove the 'goodix53x5' entries.
 
-After cleanup, reconfigure and rebuild libfprint:
+3. Restore data/autosuspend.hwdb and libfprint/fprint-list-udev-hwdb.c:
+     git checkout data/autosuspend.hwdb libfprint/fprint-list-udev-hwdb.c
+EOF
+fi
 
-  meson setup --reconfigure builddir
-  ninja -C builddir
-  sudo ninja -C builddir install
+cat <<EOF
+
+This only cleans the source tree. To put the system library back, reinstall your
+distribution's libfprint package and restart fprintd, for example:
+
+  sudo apt install --reinstall libfprint-2-2     # Debian, Ubuntu
+  sudo dnf reinstall libfprint                   # Fedora
   sudo systemctl restart fprintd
+
+To build libfprint from this tree without the driver, use a new build directory:
+the old one still has -Ddrivers=goodix53x5 set.
 EOF
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo ""
-    echo "Dry run complete. No files were removed."
+    echo "Dry run complete. No files were changed."
 else
     echo ""
-    echo "Done. Review the manual Meson cleanup steps above."
+    echo "Done."
 fi

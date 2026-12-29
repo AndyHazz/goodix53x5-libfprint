@@ -25,21 +25,15 @@ if [ ! -d "$libfprint_dir/.git" ]; then
 fi
 
 git -C "$libfprint_dir" fetch --tags --quiet
+# For a branch, build what upstream has now rather than the local copy of it.
+if git -C "$libfprint_dir" rev-parse --quiet --verify "origin/$libfprint_ref^{commit}" >/dev/null; then
+  libfprint_ref="origin/$libfprint_ref"
+fi
 git -C "$libfprint_dir" reset --hard --quiet
 git -C "$libfprint_dir" checkout --quiet "$libfprint_ref"
 git -C "$libfprint_dir" reset --hard --quiet "$libfprint_ref"
 
-rm -rf "$libfprint_dir/libfprint/drivers/goodix53x5"
-mkdir -p "$libfprint_dir/libfprint/drivers/goodix53x5"
-cp -R "$repo_dir/drivers/goodix53x5/." "$libfprint_dir/libfprint/drivers/goodix53x5/"
-
-rm -rf "$libfprint_dir/libfprint/sigfm"
-mkdir -p "$libfprint_dir/libfprint/sigfm"
-cp -R "$repo_dir/sigfm/." "$libfprint_dir/libfprint/sigfm/"
-
-if ! grep -q "'goodix53x5'" "$libfprint_dir/libfprint/meson.build"; then
-  patch -d "$libfprint_dir" -p1 < "$repo_dir/meson-integration.patch"
-fi
+"$repo_dir/install.sh" "$libfprint_dir"
 
 if [ -d "$libfprint_dir/$build_dir" ]; then
   meson setup "$libfprint_dir/$build_dir" "$libfprint_dir" --reconfigure "${meson_options[@]}"
@@ -47,4 +41,4 @@ else
   meson setup "$libfprint_dir/$build_dir" "$libfprint_dir" "${meson_options[@]}"
 fi
 
-ninja -C "$libfprint_dir/$build_dir"
+ninja -C "$libfprint_dir/$build_dir" "$@"
