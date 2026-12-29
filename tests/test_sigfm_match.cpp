@@ -28,6 +28,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 static int failures = 0;
@@ -49,7 +51,7 @@ static SigfmImgInfo *make_info(const std::vector<cv::Point2f> &pts)
 {
   auto *info = new SigfmImgInfo();
   const int n = static_cast<int>(pts.size());
-  info->descriptors = cv::Mat::zeros(n, n, CV_32F);
+  info->descriptors = cv::Mat::zeros(n, 128, CV_32F);
   for (int i = 0; i < n; i++)
     {
       info->keypoints.emplace_back(pts[i], 1.0f);
@@ -139,6 +141,24 @@ int main()
   CHECK(sf == 0, "too few correspondences rejects (score 0)");
   sigfm_free_info(e2);
   sigfm_free_info(f2);
+
+  // ---- A stored template with coordinates no image can have is corrupt, and
+  // would overflow the matcher's integer arithmetic. ----
+  int len = 0;
+  unsigned char *blob = sigfm_serialize_binary(e, &len);
+  SigfmImgInfo *intact = sigfm_deserialize_binary(blob, len);
+  CHECK(intact != nullptr, "intact template loads");
+  sigfm_free_info(intact);
+  // keypoint count, then class_id, angle, octave, response, size, x, y
+  const std::size_t first_x = sizeof(std::size_t) + 5 * sizeof(float);
+  for (float bad : {std::nanf(""), INFINITY, 1e30f, -1e30f})
+    {
+      std::memcpy(blob + first_x, &bad, sizeof bad);
+      SigfmImgInfo *corrupt = sigfm_deserialize_binary(blob, len);
+      CHECK(corrupt == nullptr, "template with an impossible coordinate is rejected");
+      sigfm_free_info(corrupt);
+    }
+  std::free(blob);
   sigfm_free_info(e);
 
   if (failures == 0)

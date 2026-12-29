@@ -23,29 +23,23 @@
 #include "binary.hpp"
 #include "img-info.hpp"
 
-#include "opencv2/core/persistence.hpp"
-#include "opencv2/core/types.hpp"
-#include "opencv2/features2d.hpp"
-#include "opencv2/imgcodecs.hpp"
 #include <algorithm>
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
+#include <cmath>
+#include <cstring>
+#include <memory>
 #include <set>
-#include <sstream>
 #include <stdexcept>
-#include <string>
 #include <tuple>
+#include <vector>
 
 #include <opencv2/core.hpp>
 #include <opencv2/features2d.hpp>
 #include <opencv2/imgproc.hpp>
-#include <vector>
 
 namespace {
 constexpr std::size_t serialized_keypoint_size = sizeof(int) * 2 + sizeof(float) * 5;
 constexpr std::size_t max_serialized_keypoints = 2048;
+constexpr float max_coordinate = 4096;
 constexpr int sift_descriptor_cols = 128;
 constexpr int sift_descriptor_type = CV_32F;
 } // namespace
@@ -77,6 +71,12 @@ struct deserializer<SigfmImgInfo> : public std::true_type {
         for (std::size_t i = 0; i < keypoint_count; i++) {
             cv::KeyPoint keypoint;
             in >> keypoint;
+            /* Written so that NaN fails. Anything out of range would overflow
+             * the integer arithmetic in sigfm_match_score(). */
+            if (!(keypoint.pt.x >= 0 && keypoint.pt.x <= max_coordinate &&
+                  keypoint.pt.y >= 0 && keypoint.pt.y <= max_coordinate)) {
+                throw std::runtime_error{"invalid SIGFM keypoint position"};
+            }
             info.keypoints.emplace_back(std::move(keypoint));
         }
 
@@ -135,8 +135,6 @@ struct angle {
 };
 } // namespace
 
-SigfmImgInfo* sigfm_copy_info(SigfmImgInfo* info) { return new SigfmImgInfo{*info}; }
-
 int sigfm_keypoints_count(SigfmImgInfo* info)
 {
     /* sigfm_extract() reports failure with nullptr and the C callers in
@@ -150,10 +148,16 @@ int sigfm_keypoints_count(SigfmImgInfo* info)
 
 unsigned char* sigfm_serialize_binary(SigfmImgInfo* info, int* outlen)
 {
-    bin::stream s;
-    s << *info;
-    *outlen = s.size();
-    return s.copy_buffer();
+    /* Called from C, so no exception may escape (see sigfm_extract()). */
+    try {
+        bin::stream s;
+        s << *info;
+        *outlen = s.size();
+        return s.copy_buffer();
+    }
+    catch (...) {
+        return nullptr;
+    }
 }
 
 SigfmImgInfo* sigfm_deserialize_binary(const unsigned char* bytes, int len)
