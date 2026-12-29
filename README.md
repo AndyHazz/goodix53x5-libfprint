@@ -222,6 +222,12 @@ fprintd-verify
 
 ## Troubleshooting
 
+### Fingerprint Tester
+
+[Fingerprint Tester](fingerprint-tester/) is a small desktop app that walks you
+through matching, enrolment and suspend tests, and saves a report you can attach to
+an issue.
+
 ### Capturing debug logs
 
 To gather logs for a bug report, stop the system `fprintd` and run it in the
