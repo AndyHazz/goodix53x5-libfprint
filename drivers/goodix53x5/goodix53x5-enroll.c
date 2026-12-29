@@ -112,8 +112,9 @@ goodix_enroll_ssm_handler (FpiSsm   *ssm,
 
         info = goodix_match_extract (self->captured_image);
         keypoints = goodix_match_keypoints_count (info);
+        fp_dbg ("Enrollment capture has %d SIGFM keypoints", keypoints);
 
-        if (keypoints < GOODIX_MIN_CAPTURE_KEYPOINTS)
+        if (keypoints < GOODIX_ENROLL_MIN_KEYPOINTS)
           {
             goodix_match_free_info (info);
             g_clear_pointer (&self->captured_image, g_free);
@@ -124,15 +125,59 @@ goodix_enroll_ssm_handler (FpiSsm   *ssm,
           }
 
         feature = goodix_match_serialize_template (info);
-        goodix_match_free_info (info);
         if (feature == NULL)
           {
+            goodix_match_free_info (info);
             g_clear_pointer (&self->captured_image, g_free);
             fpi_ssm_mark_failed (ssm,
                                  fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
                                                            "Failed to serialize SIGFM features"));
             return;
           }
+
+        /* Every accepted stage must be usable by the same verifier used at
+         * authentication time. Reject isolated impressions that have no
+         * sufficiently strong relation to any already accepted stage. */
+        if (self->enroll_features->len > 0)
+          {
+            int best_score = 0;
+
+            for (guint i = 0; i < self->enroll_features->len; i++)
+              {
+                GBytes *previous = g_ptr_array_index (self->enroll_features, i);
+                const guint8 *previous_data;
+                gsize previous_len;
+                int score = 0;
+
+                previous_data = g_bytes_get_data (previous, &previous_len);
+                if (goodix_match_serialized_feature (info,
+                                                     previous_data,
+                                                     previous_len,
+                                                     &score) == GOODIX_SIGFM_TEMPLATE_OK &&
+                    score > best_score)
+                  best_score = score;
+              }
+
+            fp_dbg ("Enrollment stage best score %d against %u prior samples",
+                    best_score, self->enroll_features->len);
+
+            if (best_score < GOODIX_ENROLL_MIN_SAMPLE_SCORE)
+              {
+                fp_dbg ("Enrollment stage rejected: best score %d against "
+                        "%u prior samples (minimum %d)",
+                        best_score, self->enroll_features->len,
+                        GOODIX_ENROLL_MIN_SAMPLE_SCORE);
+                goodix_match_free_info (info);
+                g_bytes_unref (feature);
+                g_clear_pointer (&self->captured_image, g_free);
+                fpi_device_enroll_progress (dev, self->enroll_stage, NULL,
+                                            fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER));
+                fpi_ssm_next_state (ssm);
+                return;
+              }
+          }
+
+        goodix_match_free_info (info);
 
         g_ptr_array_add (self->enroll_features, feature);
         g_clear_pointer (&self->captured_image, g_free);

@@ -50,7 +50,14 @@
  */
 #define GOODIX_SIGFM_BEST_MIN 150  /* minimum best score from any single sample */
 
-/* Captures below this feature count are effectively blank/failed touches. */
+/* Enrollment impressions may cover different parts of the finger. Require
+ * some geometric relation to a prior stage, but leave the stricter verify
+ * threshold for authentication. */
+#define GOODIX_ENROLL_MIN_SAMPLE_SCORE 1
+
+/* Require denser ridge features for stored samples than for live probes.
+ * The enrollment minimum is experimental and needs cross-device testing. */
+#define GOODIX_ENROLL_MIN_KEYPOINTS 100
 #define GOODIX_MIN_CAPTURE_KEYPOINTS 20
 
 /* Raw12 frames hard-clip at ADC full scale wherever the finger is not in
