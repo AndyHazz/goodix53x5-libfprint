@@ -62,7 +62,9 @@ goodix_enroll_ssm_handler (FpiSsm   *ssm,
       break;
 
     case GOODIX_ENROLL_REINIT_DONE:
-      self->needs_reinit = FALSE;
+      /* A suspend during the reinit cancels the action and needs another. */
+      if (!g_cancellable_is_cancelled (self->cancel))
+        self->needs_reinit = FALSE;
       fpi_ssm_next_state (ssm);
       break;
 

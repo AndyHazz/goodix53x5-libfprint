@@ -7,6 +7,7 @@ set -euo pipefail
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out_dir="${GOODIX_LOCAL_BUILD_DIR:-$repo_dir/.build}/tests"
 mkdir -p "$out_dir"
+out_dir="$(cd "$out_dir" && pwd)"
 
 # OpenCV 5 renamed the features2d module to features.
 if pkg-config --exists opencv5; then

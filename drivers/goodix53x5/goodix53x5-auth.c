@@ -179,7 +179,9 @@ goodix_verify_ssm_handler (FpiSsm   *ssm,
       break;
 
     case GOODIX_VERIFY_REINIT_DONE:
-      self->needs_reinit = FALSE;
+      /* A suspend during the reinit cancels the action and needs another. */
+      if (!g_cancellable_is_cancelled (self->cancel))
+        self->needs_reinit = FALSE;
       fpi_ssm_next_state (ssm);
       break;
 
@@ -523,6 +525,7 @@ goodix_auth_start (FpDevice *dev)
 
   g_clear_object (&self->cancel);
   self->cancel = g_cancellable_new ();
+  self->suspend_pending = FALSE;
   goodix_clear_pending_result_report (self);
   self->action_result_reported = FALSE;
   self->verify_wait_finger_up = FALSE;

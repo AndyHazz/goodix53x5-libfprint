@@ -735,11 +735,14 @@ goodix_session_suspend (FpDevice *dev)
    * and GTLS session: S4 resets or re-enumerates the device and rebinds the
    * cdc_acm kernel driver to our interface. Force a full reinitialization at
    * the start of the next action regardless of what we were doing when sleep
-   * hit. A successfully completed action clears this again. */
+   * hit. Only a completed reinitialization clears this again. */
   self->needs_reinit = TRUE;
 
-  if (action != FPI_DEVICE_ACTION_VERIFY &&
-      action != FPI_DEVICE_ACTION_IDENTIFY)
+  /* libfprint still counts a verify as running for a moment after its SSM has
+   * finished, but then nothing is left to complete the suspend later. */
+  if (self->task_ssm == NULL ||
+      (action != FPI_DEVICE_ACTION_VERIFY &&
+       action != FPI_DEVICE_ACTION_IDENTIFY))
     {
       fpi_device_suspend_complete (dev,
           fpi_device_error_new (FP_DEVICE_ERROR_NOT_SUPPORTED));

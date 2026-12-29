@@ -1229,6 +1229,71 @@ test_suspend_mid_capture (void)
   device_close (dev);
 }
 
+/* Suspend lands after the driver has finished but before libfprint has handed
+ * the result back, so nothing is left running to complete it later. */
+static void
+test_suspend_after_result (void)
+{
+  g_autoptr(FpPrint) print = NULL;
+  Op op = { 0 }, sleep_op = { 0 };
+
+  SETUP ();
+  g_assert_true (device_open (dev, &error));
+  print = enroll (dev, 1, &op);
+  op_clear (&op);
+
+  S.finger = 1;
+  S.auto_press = TRUE;
+  fp_device_verify (dev, print, NULL, op_match, &op, NULL, op_done, &op);
+  WAIT_FOR (FPI_DEVICE_GOODIX53X5 (dev)->task_ssm == NULL);
+  g_assert_null (op.result);
+  suspend_device (dev, &sleep_op);
+  WAIT_FOR (sleep_op.result);
+  op_clear (&sleep_op);
+  g_assert_true (verify_finish (dev, &op, &error));
+  g_assert_no_error (error);
+  op_clear (&op);
+  resume_device (dev);
+
+  g_assert_true (verify (dev, print, 1, &error));
+  g_assert_no_error (error);
+  device_close (dev);
+}
+
+/* A second suspend during the reinitialisation after the first one means the
+ * device must be reinitialised yet again. */
+static void
+test_suspend_during_reinit (void)
+{
+  g_autoptr(FpPrint) print = NULL;
+  Op op = { 0 }, sleep_op = { 0 };
+  guint resets;
+
+  SETUP ();
+  g_assert_true (device_open (dev, &error));
+  print = enroll (dev, 1, &op);
+  op_clear (&op);
+
+  FPI_DEVICE_GOODIX53X5 (dev)->needs_reinit = TRUE;
+  resets = S.resets;
+  fp_device_verify (dev, print, NULL, op_match, &op, NULL, op_done, &op);
+  WAIT_FOR (S.resets > resets);
+  suspend_device (dev, &sleep_op);
+  WAIT_FOR (sleep_op.result);
+  verify_finish (dev, &op, &error);
+  g_assert_nonnull (error);
+  g_clear_error (&error);
+  op_clear (&op);
+  op_clear (&sleep_op);
+  resume_device (dev);
+
+  resets = S.resets;
+  g_assert_true (verify (dev, print, 1, &error));
+  g_assert_no_error (error);
+  g_assert_cmpuint (S.resets, >, resets);
+  device_close (dev);
+}
+
 /* A failed reinitialisation leaves the interface unclaimed; closing the device
  * afterwards must still work. */
 static void
@@ -1279,6 +1344,8 @@ main (int argc, char **argv)
   ADD (foreign_prints);
   ADD (suspend_while_waiting);
   ADD (suspend_mid_capture);
+  ADD (suspend_after_result);
+  ADD (suspend_during_reinit);
   ADD (close_after_failed_reinit);
 
   return g_test_run ();
