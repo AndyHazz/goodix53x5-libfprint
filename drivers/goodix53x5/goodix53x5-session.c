@@ -30,6 +30,7 @@
 #include <openssl/rand.h>
 
 #define GOODIX_OPEN_FDT_MAX_RETRIES 2
+#define GOODIX_OPEN_FDT_SETTLE_MS 150
 
 /* Open SSM — full device initialization */
 typedef enum {
@@ -50,6 +51,7 @@ typedef enum {
   GOODIX_OPEN_GTLS_RECV_DONE,
   GOODIX_OPEN_UPLOAD_CONFIG,
   GOODIX_OPEN_FDT_TX_ON,
+  GOODIX_OPEN_READ_BASE,
   GOODIX_OPEN_VALIDATE_FDT,
   GOODIX_OPEN_FDT_TX_ON_2,
   GOODIX_OPEN_VALIDATE_FDT_2,
@@ -456,9 +458,12 @@ goodix_open_ssm_handler (FpiSsm   *ssm,
             return;
           }
 
-        /* FDT manual operation with TX enabled */
-        goodix_cmd_fdt_manual (ssm, dev, TRUE, self->calib.fdt_base_manual);
+        fpi_ssm_next_state (ssm);
       }
+      break;
+
+    case GOODIX_OPEN_READ_BASE:
+      goodix_cmd_fdt_manual (ssm, dev, TRUE, self->calib.fdt_base_manual);
       break;
 
     case GOODIX_OPEN_VALIDATE_FDT:
@@ -511,10 +516,10 @@ goodix_open_ssm_handler (FpiSsm   *ssm,
                 fp_warn ("Open FDT validation unstable, retrying (%u/%u)",
                          self->open_fdt_retries,
                          GOODIX_OPEN_FDT_MAX_RETRIES);
-                g_free (self->fdt_data_tx_on);
-                self->fdt_data_tx_on = g_memdup2 (pl + 4,
-                                                  GOODIX_FDT_BASE_LEN);
-                fpi_ssm_jump_to_state (ssm, GOODIX_OPEN_FDT_TX_ON_2);
+                /* Compare two fresh readings after settling. The last
+                 * measurement may have been taken during finger motion. */
+                fpi_ssm_jump_to_state_delayed (ssm, GOODIX_OPEN_READ_BASE,
+                                               GOODIX_OPEN_FDT_SETTLE_MS);
                 return;
               }
 
