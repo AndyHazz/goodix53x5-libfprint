@@ -70,6 +70,21 @@ static cv::Point2f transformA(const cv::Point2f &p)
 
 int main()
 {
+  // Seven exact correspondences give 21 segments, hence 210 consistent
+  // segment pairs. Some squared lengths round down after sqrt(d)*sqrt(d).
+  std::vector<cv::Point2f> exact = {{35, 0}, {43, 13}, {19, 27}, {43, 35},
+                                    {12, 45}, {11, 48}, {20, 54}};
+  auto shifted = exact;
+  for (auto &point : shifted)
+    point += cv::Point2f(3, 5);
+  auto *reference = make_info(exact);
+  auto *probe = make_info(shifted);
+  int translated = sigfm_match_score(probe, reference);
+  std::printf("translation score = %d (expected 210)\n", translated);
+  CHECK(translated == 210, "exact translation preserves all segment pairs");
+  sigfm_free_info(reference);
+  sigfm_free_info(probe);
+
   // Enrolled: 40 keypoints spread across the 108x88 sensor area.
   std::vector<cv::Point2f> enr;
   for (int i = 0; i < 40; i++)

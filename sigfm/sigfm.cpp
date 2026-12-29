@@ -294,13 +294,18 @@ int sigfm_match_score(SigfmImgInfo* frame, SigfmImgInfo* enrolled)
                             std::max(length_1, length_2) <=
                     length_match) {
 
-                    double product = length_1 * length_2;
+                    // Rounding can push a normalized dot or cross product
+                    // just outside [-1, 1], even for identical segments.
+                    const double product = length_1 * length_2;
+                    if (product == 0.0)
+                        continue;
+                    const double dot = double(vec_1[0]) * vec_2[0] +
+                                       double(vec_1[1]) * vec_2[1];
+                    const double cross = double(vec_1[0]) * vec_2[1] -
+                                         double(vec_1[1]) * vec_2[0];
                     angles.emplace_back(angle(
-                        M_PI / 2 +
-                            asin((vec_1[0] * vec_2[0] + vec_1[1] * vec_2[1]) /
-                                 product),
-                        acos((vec_1[0] * vec_2[1] - vec_1[1] * vec_2[0]) /
-                             product),
+                        M_PI / 2 + asin(std::clamp(dot / product, -1.0, 1.0)),
+                        acos(std::clamp(cross / product, -1.0, 1.0)),
                         match_1, match_2));
                 }
             }
