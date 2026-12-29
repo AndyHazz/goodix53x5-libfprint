@@ -114,6 +114,8 @@ goodix_enroll_ssm_handler (FpiSsm   *ssm,
 
         info = goodix_match_extract (self->captured_image);
         keypoints = goodix_match_keypoints_count (info);
+        fp_dbg ("Capture: %d keypoints, %.1f%% of frame without contact",
+                keypoints, self->captured_clipped_fraction * 100.0);
 
         if (keypoints < GOODIX_MIN_CAPTURE_KEYPOINTS)
           {

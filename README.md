@@ -232,7 +232,11 @@ sudo systemctl stop fprintd
 sudo G_MESSAGES_DEBUG=all /usr/libexec/fprintd -t
 # in another terminal:
 fprintd-enroll
+fprintd-verify
 ```
+
+For matching problems, the useful lines are `Capture:` (how much detail each
+touch had) and `sigfm_score` (how well it matched each enrolled sample).
 
 (The `fprintd` binary path may be `/usr/lib/fprintd/fprintd` on some distros.)
 

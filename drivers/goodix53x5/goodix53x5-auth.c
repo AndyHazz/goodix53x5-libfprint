@@ -206,6 +206,8 @@ goodix_verify_ssm_handler (FpiSsm   *ssm,
         /* Extract SIFT features once for both identify and verify paths */
         probe_info = goodix_match_extract (self->captured_image);
         keypoints = goodix_match_keypoints_count (probe_info);
+        fp_dbg ("Capture: %d keypoints, %.1f%% of frame without contact",
+                keypoints, self->captured_clipped_fraction * 100.0);
 
         if (keypoints < GOODIX_MIN_CAPTURE_KEYPOINTS)
           {
