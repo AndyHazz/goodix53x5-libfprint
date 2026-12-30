@@ -45,8 +45,8 @@ STATUS_TEXT = {
 
 ERRORS = {"verify-disconnected", "verify-unknown-error"}
 
-CAPTURE = re.compile(r"Capture: (\d+) keypoints, ([\d.]+)% of frame without contact")
-REJECTED = re.compile(r"Enrollment stage rejected: ([\d.]+)% of frame")
+CAPTURE = re.compile(r"Capture: (\d+) keypoints, ([\d.,]+)% of frame without contact")
+REJECTED = re.compile(r"Enrollment stage rejected: ([\d.,]+)% of frame")
 BEST = re.compile(r"(?:Verify|Identify) best SIGFM score: (-?\d+)")
 FIRMWARE = re.compile(r"Firmware version: (.+)")
 # Things the driver logs when it hits or recovers from a fault.
@@ -76,6 +76,11 @@ class Touch:
         return STATUS_TEXT.get(self.status, self.status)
 
 
+def number(text):
+    """fprintd logs in the system language, so this can be 0.3 or 0,3."""
+    return float(text.replace(",", "."))
+
+
 class LogParser:
     """Collects what the driver logs between two calls to take()."""
 
@@ -94,10 +99,10 @@ class LogParser:
         if m := CAPTURE.search(line):
             # A new touch: anything left from the one before is stale.
             self.reset()
-            self.keypoints, self.uncovered = int(m[1]), float(m[2])
+            self.keypoints, self.uncovered = int(m[1]), number(m[2])
         elif m := REJECTED.search(line):
             self.reset()
-            self.uncovered = float(m[1])
+            self.uncovered = number(m[1])
         elif m := BEST.search(line):
             self.score = int(m[1])
         elif m := FIRMWARE.search(line):
