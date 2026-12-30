@@ -250,6 +250,7 @@ touch had) and `sigfm_score` (how well it matched each enrolled sample).
 
 - **TX-off preprocessing** subtracts a no-finger reference frame from each live 12-bit capture, then normalizes the unclipped interior pixels using the 3%..97% percentile range.
 - **Clipped non-contact areas** at raw value `4095` are excluded from normalization and filled from the unclipped interior's 99th-percentile residual. This renders non-contact regions flat white instead of preserving the inverted reference grid.
+- **Verification and identification** collect up to four frames with at least 90% estimated coverage, stopping after 11 frames with a 110 ms pause between captures. Only the frame with the most SIFT keypoints (higher coverage breaks ties) goes to the matcher. If none qualifies, the driver asks for another touch.
 - **Enrollment coverage** rejects samples with more than 10% clipped/non-contact pixels and asks for another touch, so stored templates keep useful ridge coverage.
 - **SIGFM matching** uses OpenCV SIFT features with CLAHE contrast enhancement, Lowe's ratio test, mutual nearest-neighbor filtering, and pairwise geometric verification. Verify/identify accept a print when the best enrolled-sample score is `>= 150` (`GOODIX_SIGFM_BEST_MIN`).
 - **8 enrollment samples** are stored as serialized SIGFM feature templates, not raw or processed images. If you enrolled with an older preprocessing/template format, re-enroll your fingers after installing this version.

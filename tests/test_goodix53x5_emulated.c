@@ -63,6 +63,8 @@ typedef struct
   guint         fdt_reads;
   guint         resets;
   guint         images;
+  guint         live_frames;
+  guint         clipped_frames;
 
   /* automatic user: touches when armed for down, lifts when armed for up */
   gboolean      auto_press;
@@ -247,6 +249,9 @@ send_image (gboolean live)
   guint32 crc;
   gsize off = 0;
 
+  if (live)
+    S.live_frames++;
+
   for (int i = 0; i < GOODIX_SENSOR_PIXELS; i += 4)
     {
       guint8 *b = raw + i / 4 * 6;
@@ -259,6 +264,8 @@ send_image (gboolean live)
           if (live && !S.blank)
             v += 300 + (int) (200 * finger_pixel (S.finger, x + S.dx, y + S.dy));
           px[k] = CLAMP (v, 0, 4000);
+          if (live && S.live_frames <= S.clipped_frames && x < GOODIX_SENSOR_WIDTH / 2)
+            px[k] = GOODIX_RAW12_CLIP;
         }
       b[0] = (px[0] >> 8) | ((px[1] & 0xF) << 4);
       b[1] = px[0] & 0xFF;
@@ -915,6 +922,43 @@ test_enroll_verify_identify (void)
   g_assert_cmpint (S.overlapping_reads, ==, 0);
 }
 
+static void
+test_capture_burst (void)
+{
+  g_autoptr(FpPrint) print = NULL;
+  Op op = { 0 };
+
+  SETUP ();
+  g_assert_true (device_open (dev, &error));
+  print = enroll (dev, 1, &op);
+  op_clear (&op);
+
+  /* Two partial frames followed by four usable ones. */
+  S.live_frames = 0;
+  S.clipped_frames = 2;
+  g_assert_true (verify (dev, print, 1, &error));
+  g_assert_no_error (error);
+  g_assert_cmpuint (S.live_frames, ==, 6);
+
+  /* A partial touch must terminate with a retry, even before lift. */
+  S.live_frames = 0;
+  S.clipped_frames = 20;
+  S.finger_down = FALSE;
+  fp_device_verify (dev, print, NULL, op_match, &op, NULL, op_done, &op);
+  WAIT_FOR (S.down_armed);
+  S.finger_down = TRUE;
+  update_finger_events ();
+  WAIT_FOR (S.up_armed);
+  g_assert_cmpuint (S.live_frames, ==, 11);
+  g_assert_true (op.finger_was_down_at_report);
+  g_assert_error (op.report_error, FP_DEVICE_RETRY, FP_DEVICE_RETRY_CENTER_FINGER);
+  S.finger_down = FALSE;
+  update_finger_events ();
+  g_assert_false (verify_finish (dev, &op, &error));
+  op_clear (&op);
+  device_close (dev);
+}
+
 /* Blank captures are retried and do not count as enrolment stages. */
 static void
 blank_every_third (guint n)
@@ -1334,6 +1378,7 @@ main (int argc, char **argv)
   ADD (open_fdt_settles);
   ADD (open_fdt_never_settles);
   ADD (enroll_verify_identify);
+  ADD (capture_burst);
   ADD (enroll_retries_blank);
   ADD (no_match_reported_before_lift);
   ADD (retry_reported_before_lift);
