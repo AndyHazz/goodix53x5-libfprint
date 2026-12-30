@@ -17,6 +17,14 @@ class Core(unittest.TestCase):
         self.assertEqual((t.keypoints, t.uncovered, t.score), (9, 60.0, None))
         self.assertIsNone(p.take("verify-no-match").keypoints)
 
+    def test_parser_reads_decimal_commas(self):
+        p = core.LogParser()
+        p.feed("Capture: 90 keypoints, 7,1% of frame without contact")
+        t = p.take("enroll-stage-passed")
+        self.assertEqual((t.keypoints, t.uncovered), (90, 7.1))
+        p.feed("Enrollment stage rejected: 17,5% of frame has no finger contact (limit 10,0%)")
+        self.assertEqual(p.take("enroll-finger-not-centered").uncovered, 17.5)
+
     def test_right_finger(self):
         j = core.judge_right_finger
         self.assertEqual(j(touches(*["match"] * 4, "no-match"))[0], PASS)
