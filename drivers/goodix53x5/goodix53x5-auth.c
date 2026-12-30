@@ -203,6 +203,20 @@ goodix_verify_ssm_handler (FpiSsm   *ssm,
         GoodixMatchInfo *probe_info;
         int keypoints;
 
+        if (self->captured_clipped_fraction > GOODIX_ENROLL_MAX_CLIPPED_FRACTION)
+          {
+            GError *retry = fpi_device_retry_new (FP_DEVICE_RETRY_CENTER_FINGER);
+            if (action == FPI_DEVICE_ACTION_IDENTIFY)
+              goodix_queue_identify_report (self, NULL, retry);
+            else
+              goodix_queue_verify_report (self, FPI_MATCH_ERROR, retry);
+            self->verify_wait_finger_up = TRUE;
+            g_clear_pointer (&self->captured_image, g_free);
+            goodix_flush_pending_result_report (dev);
+            fpi_ssm_next_state (ssm);
+            return;
+          }
+
         /* Extract SIFT features once for both identify and verify paths */
         probe_info = goodix_match_extract (self->captured_image);
         keypoints = goodix_match_keypoints_count (probe_info);

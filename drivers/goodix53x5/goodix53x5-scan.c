@@ -26,8 +26,29 @@
 #include "goodix53x5-calibration.h"
 #include "goodix53x5-image.h"
 #include "goodix53x5-scan.h"
+#include "goodix53x5-match.h"
 
 #include <string.h>
+
+#define GOODIX_BURST_MAX_FRAMES 11
+#define GOODIX_BURST_TARGET 4
+#define GOODIX_BURST_INTERVAL_MS 110
+
+typedef struct {
+  guint frames;
+  guint covered;
+  int best_detail;
+  double best_clip;
+  guint8 *best;
+} CaptureBurst;
+
+static void
+burst_free (gpointer data)
+{
+  CaptureBurst *burst = data;
+  g_free (burst->best);
+  g_free (burst);
+}
 
 /* Finger-wait SSM (awaiting finger down) */
 typedef enum {
@@ -294,6 +315,12 @@ goodix_capture_ssm_handler (FpiSsm   *ssm,
   switch (fpi_ssm_get_cur_state (ssm))
     {
     case GOODIX_CAPTURE_GET_IMAGE:
+      if (self->cancel && g_cancellable_is_cancelled (self->cancel))
+        {
+          fpi_ssm_mark_failed (ssm, g_error_new_literal (G_IO_ERROR,
+                               G_IO_ERROR_CANCELLED, "Capture cancelled"));
+          return;
+        }
       /* Live TX-on finger frame */
       goodix_cmd_request_image (ssm, dev, TRUE, TRUE, TRUE,
                                 self->calib.dac_h);
@@ -349,12 +376,54 @@ goodix_capture_ssm_handler (FpiSsm   *ssm,
               return;
             }
 
-          img8 = goodix_device_image_to_8bit (img12, self->reference_image);
+          FpiDeviceAction action = fpi_device_get_current_action (dev);
           self->captured_clipped_fraction =
             goodix_device_image_clipped_fraction (img12);
 
+          img8 = goodix_device_image_to_8bit (img12, self->reference_image);
           g_free (img12);
           g_free (decrypted);
+
+          if (action == FPI_DEVICE_ACTION_VERIFY ||
+              action == FPI_DEVICE_ACTION_IDENTIFY)
+            {
+              CaptureBurst *burst = fpi_ssm_get_data (ssm);
+              if (!burst)
+                {
+                  burst = g_new0 (CaptureBurst, 1);
+                  fpi_ssm_set_data (ssm, burst, burst_free);
+                }
+              burst->frames++;
+              if (self->captured_clipped_fraction <= GOODIX_ENROLL_MAX_CLIPPED_FRACTION)
+                {
+                  GoodixMatchInfo *info = goodix_match_extract (img8);
+                  int detail = goodix_match_keypoints_count (info);
+                  goodix_match_free_info (info);
+                  burst->covered++;
+                  if (!burst->best || detail > burst->best_detail ||
+                      (detail == burst->best_detail &&
+                       self->captured_clipped_fraction < burst->best_clip))
+                    {
+                      g_free (burst->best);
+                      burst->best = g_steal_pointer (&img8);
+                      burst->best_detail = detail;
+                      burst->best_clip = self->captured_clipped_fraction;
+                    }
+                }
+              if (burst->frames < GOODIX_BURST_MAX_FRAMES && burst->covered < GOODIX_BURST_TARGET)
+                {
+                  g_free (img8);
+                  fpi_ssm_jump_to_state_delayed (ssm, GOODIX_CAPTURE_GET_IMAGE,
+                                                 GOODIX_BURST_INTERVAL_MS);
+                  return;
+                }
+              if (burst->best)
+                {
+                  g_free (img8);
+                  img8 = g_steal_pointer (&burst->best);
+                  self->captured_clipped_fraction = burst->best_clip;
+                }
+            }
           g_clear_pointer (&self->reference_image, g_free);
 
           /* Store native 8-bit image for SIGFM matching */
